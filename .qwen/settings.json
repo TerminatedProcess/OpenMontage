@@ -1,0 +1,41 @@
+{
+  "env": { "LOCAL_LLM_KEY": "local" },
+  "modelProviders": {
+    "openai": [
+      {
+        "id": "strata",
+        "name": "Local — Strata (64K ctx)",
+        "envKey": "LOCAL_LLM_KEY",
+        "baseUrl": "http://127.0.0.1:8892/v1",
+        "generationConfig": {
+          "timeout": 900000,
+          "maxRetries": 5,
+          "retryInitialDelayMs": 5000,
+          "contextWindowSize": 65536,
+          "modalities": { "image": true },
+          "samplingParams": { "max_tokens": 16384 }
+        }
+      },
+      {
+        "id": "llamacpp",
+        "name": "Local — llama.cpp (48K ctx)",
+        "envKey": "LOCAL_LLM_KEY",
+        "baseUrl": "http://127.0.0.1:8892/v1",
+        "generationConfig": {
+          "timeout": 900000,
+          "maxRetries": 5,
+          "retryInitialDelayMs": 5000,
+          "contextWindowSize": 49152,
+          "modalities": { "image": true },
+          "samplingParams": { "max_tokens": 8192 }
+        }
+      }
+    ]
+  },
+  "security": { "auth": { "selectedType": "openai" } },
+  "model": { "name": "llamacpp" },
+  "context": {
+    "fileName": "AGENTS.md"
+  },
+  "$version": 4
+}

@@ -509,19 +509,24 @@ class ComfyUIClient:
         (server-side, when history timestamps are present) and ``download_s``.
         """
         self.last_timing = None
+        if not resume_prompt_id:
+            self._wait_for_vram()
         t0 = time.perf_counter()
-        prompt_id = resume_prompt_id or self.submit(workflow)
-        t_submitted = time.perf_counter()
-        if resume_prompt_id:
-            # A prompt resumed by a new client instance was submitted with the
-            # original instance's client_id, so its websocket events are not
-            # guaranteed to reach this socket. Poll authoritative history.
-            entry = self.poll(prompt_id, timeout=timeout, interval=interval)
-        else:
-            entry = self._wait(
-                prompt_id, timeout=timeout, interval=interval, on_progress=on_progress
-            )
-        t_polled = time.perf_counter()
+        try:
+            prompt_id = resume_prompt_id or self.submit(workflow)
+            t_submitted = time.perf_counter()
+            if resume_prompt_id:
+                # A prompt resumed by a new client instance was submitted with the
+                # original instance's client_id, so its websocket events are not
+                # guaranteed to reach this socket. Poll authoritative history.
+                entry = self.poll(prompt_id, timeout=timeout, interval=interval)
+            else:
+                entry = self._wait(
+                    prompt_id, timeout=timeout, interval=interval, on_progress=on_progress
+                )
+            t_polled = time.perf_counter()
+        finally:
+            self._free_after_job()
 
         outputs = entry.get("outputs", {})
         node_output = outputs.get(output_node, {})
@@ -566,6 +571,55 @@ class ComfyUIClient:
             "timing_source": "history_messages" if exec_s is not None else "poll_wall",
         }
         return paths
+
+    # ------------------------------------------------------------------
+    # GPU sharing (opt-in)
+    # ------------------------------------------------------------------
+    # For a single GPU shared with a local LLM server that unloads when idle
+    # (e.g. llama-server --sleep-idle-seconds): wait for it to release VRAM
+    # before submitting, and unload ComfyUI's models afterwards so the LLM
+    # can reload.
+    #   COMFYUI_WAIT_VRAM_GB  free VRAM to wait for before submit (unset = off)
+    #   COMFYUI_WAIT_VRAM_TIMEOUT  seconds to wait before submitting anyway (180)
+    #   COMFYUI_FREE_AFTER_JOB=1  POST /free after each job
+
+    def _vram_free_gb(self) -> float | None:
+        try:
+            stats = requests.get(f"{self.server_url}/system_stats", timeout=5).json()
+            return max(d.get("vram_free", 0) for d in stats.get("devices", [])) / 2**30
+        except Exception:
+            return None
+
+    def _wait_for_vram(self) -> None:
+        want = os.environ.get("COMFYUI_WAIT_VRAM_GB")
+        if not want:
+            return
+        want_gb = float(want)
+        deadline = time.monotonic() + float(os.environ.get("COMFYUI_WAIT_VRAM_TIMEOUT", 180))
+        announced = False
+        while True:
+            free = self._vram_free_gb()
+            if free is None or free >= want_gb:
+                return
+            if time.monotonic() >= deadline:
+                print(f"[comfyui] only {free:.1f} GB VRAM free after waiting; submitting anyway")
+                return
+            if not announced:
+                print(f"[comfyui] {free:.1f} GB VRAM free, waiting for {want_gb:g} GB (idle LLM to unload)...")
+                announced = True
+            time.sleep(5)
+
+    def _free_after_job(self) -> None:
+        if os.environ.get("COMFYUI_FREE_AFTER_JOB") != "1":
+            return
+        try:
+            requests.post(
+                f"{self.server_url}/free",
+                json={"unload_models": True, "free_memory": True},
+                timeout=30,
+            )
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Workflow helpers

@@ -41,6 +41,15 @@ _WORKFLOWS = Path(__file__).resolve().parent.parent / "_comfyui" / "workflows"
 # Output node IDs in the bundled workflows
 _T2V_OUTPUT_NODE = "16"
 _I2V_OUTPUT_NODE = "108"
+_FASTH3_OUTPUT_NODE = "92"
+
+# Models required by the bundled FastVideo FastH3 (MiniMax H3, 8-step) I2V workflow
+_REQUIRED_MODELS_FASTH3 = [
+    "fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors",
+    "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "minimax_h3_video_vae_int8_convrot.safetensors",
+    "minimax_h3_audio_vae_fp32.safetensors",
+]
 
 # Models required by the bundled WAN 2.2 workflows
 _REQUIRED_MODELS_COMMON = [
@@ -179,8 +188,12 @@ class ComfyUIVideo(BaseTool):
                 "default": "wan2.2",
                 "description": (
                     "Built-in execution family. The three *_api/hosted families use "
-                    "ComfyUI Partner Nodes and credits; minimax_h3_local uses open weights "
-                    "through a caller-supplied official/custom workflow."
+                    "ComfyUI Partner Nodes and credits. minimax_h3_local uses open weights: "
+                    "image_to_video runs the bundled FastH3 8-step workflow (24fps, with "
+                    "generated audio; size follows the reference image, length from "
+                    "duration); text_to_video needs a caller-supplied workflow. When "
+                    "model_family is omitted, image_to_video falls back to FastH3 if the "
+                    "WAN 2.2 I2V models are missing."
                 ),
             },
             "reference_image_path": {
@@ -337,10 +350,21 @@ class ComfyUIVideo(BaseTool):
 
         _, missing_t2v = self._client.check_models(_REQUIRED_MODELS_T2V)
         _, missing_i2v = self._client.check_models(_REQUIRED_MODELS_I2V)
+        _, missing_fasth3 = self._client.check_models(_REQUIRED_MODELS_FASTH3)
         return {
             "text_to_video": "available" if not missing_t2v else "degraded",
-            "image_to_video": "available" if not missing_i2v else "degraded",
+            "image_to_video": (
+                "available" if not (missing_i2v and missing_fasth3) else "degraded"
+            ),
         }
+
+    def _default_family(self, inputs: dict[str, Any]) -> str:
+        """WAN 2.2 unless this is I2V, WAN's I2V models are absent, and FastH3's are present."""
+        if inputs.get("operation") != "image_to_video" or not self._client.is_available():
+            return "wan2.2"
+        _, missing_i2v = self._client.check_models(_REQUIRED_MODELS_I2V)
+        _, missing_fasth3 = self._client.check_models(_REQUIRED_MODELS_FASTH3)
+        return "minimax_h3_local" if missing_i2v and not missing_fasth3 else "wan2.2"
 
     def is_operation_available(self, operation: str) -> bool:
         if operation not in {"text_to_video", "image_to_video"}:
@@ -414,7 +438,8 @@ class ComfyUIVideo(BaseTool):
         custom_workflow = bool(
             inputs.get("workflow_json") or inputs.get("workflow_path")
         )
-        model_family = str(inputs.get("model_family", "wan2.2"))
+        model_family = str(inputs.get("model_family") or self._default_family(inputs))
+        inputs = {**inputs, "model_family": model_family}
         partner_nodes = {
             "gemini_omni_flash": "GeminiVideoOmni",
             "seedance_2.5": "ByteDance2TextToVideoNode",
@@ -426,7 +451,11 @@ class ComfyUIVideo(BaseTool):
                 error="LTX-2.5 local requires an installed model stack and an exported ComfyUI API workflow via workflow_path/workflow_json plus output_node. No older LTX or WAN fallback is performed.",
                 data={"model": "LTX-2.5", "setup_required": True},
             )
-        if model_family == "minimax_h3_local" and not custom_workflow:
+        if (
+            model_family == "minimax_h3_local"
+            and not custom_workflow
+            and inputs.get("operation", "text_to_video") != "image_to_video"
+        ):
             return ToolResult(
                 success=False,
                 data={
@@ -436,8 +465,9 @@ class ComfyUIVideo(BaseTool):
                     "model_stack": BUNDLED_MODEL_STACKS["minimax-h3-local"],
                 },
                 error=(
-                    "minimax_h3_local requires the official MiniMax H3 ComfyUI workflow "
-                    "exported in API format via workflow_json/workflow_path plus output_node."
+                    "minimax_h3_local text_to_video requires the official MiniMax H3 ComfyUI "
+                    "workflow exported in API format via workflow_json/workflow_path plus "
+                    "output_node. image_to_video uses the bundled FastH3 workflow."
                 ),
             )
         if (
@@ -515,6 +545,8 @@ class ComfyUIVideo(BaseTool):
                 workflow, output_node = self._build_partner_t2v(
                     inputs, seed, output_path, model_family
                 )
+            elif model_family == "minimax_h3_local":
+                workflow, output_node = self._build_fasth3_i2v(inputs, seed, output_path)
             elif operation == "image_to_video":
                 workflow, output_node = self._build_i2v(inputs, seed, output_path)
             else:
@@ -653,7 +685,23 @@ class ComfyUIVideo(BaseTool):
         height = inputs.get("height", 640)
         num_frames = inputs.get("num_frames", 81)
 
-        # Resolve reference image
+        server_name = self._upload_reference(inputs, output_path)
+
+        workflow = ComfyUIClient.load_workflow(_WORKFLOWS / "wan22-i2v-4step.json")
+        workflow = ComfyUIClient.patch_workflow(
+            workflow,
+            {
+                "93": {"text": inputs["prompt"]},
+                "97": {"image": server_name},
+                "98": {"width": width, "height": height, "length": num_frames},
+                "86": {"noise_seed": seed},
+                "108": {"filename_prefix": output_path.stem},
+            },
+        )
+        return workflow, _I2V_OUTPUT_NODE
+
+    def _upload_reference(self, inputs: dict[str, Any], output_path: Path) -> str:
+        """Resolve reference_image_path/url, upload it to ComfyUI, return its server name."""
         ref_path = inputs.get("reference_image_path")
         ref_url = inputs.get("reference_image_url")
 
@@ -670,22 +718,35 @@ class ComfyUIVideo(BaseTool):
                 "image_to_video requires reference_image_path or reference_image_url"
             )
 
-        # Upload to ComfyUI
         upload_name = f"om_{output_path.stem}.png"
-        server_name = self._client.upload_image(Path(ref_path), upload_name)
+        return self._client.upload_image(Path(ref_path), upload_name)
 
-        workflow = ComfyUIClient.load_workflow(_WORKFLOWS / "wan22-i2v-4step.json")
+    def _build_fasth3_i2v(
+        self, inputs: dict[str, Any], seed: int, output_path: Path
+    ) -> tuple[dict, str]:
+        """FastVideo FastH3 (MiniMax H3, 8-step) I2V at 24fps with generated audio.
+
+        Output size follows the reference image's aspect, scaled to
+        width*height pixels (default ~0.4 MP). H3 needs 17k+5 frames, so the
+        requested duration is rounded up to the next valid length.
+        """
+        server_name = self._upload_reference(inputs, output_path)
+        megapixels = inputs.get("width", 864) * inputs.get("height", 480) / 1e6
+        frames = max(5, round(float(inputs.get("duration", 3)) * 24))
+        frames += (5 - frames % 17) % 17
+
+        workflow = ComfyUIClient.load_workflow(_WORKFLOWS / "fasth3-i2v-8step.json")
         workflow = ComfyUIClient.patch_workflow(
             workflow,
             {
-                "93": {"text": inputs["prompt"]},
-                "97": {"image": server_name},
-                "98": {"width": width, "height": height, "length": num_frames},
-                "86": {"noise_seed": seed},
-                "108": {"filename_prefix": output_path.stem},
+                "136": {"image": server_name},
+                "142": {"megapixels": round(megapixels, 3)},
+                "104": {"prompt": inputs["prompt"], "length": frames},
+                "15": {"noise_seed": seed},
+                "92": {"filename_prefix": f"video/{output_path.stem}"},
             },
         )
-        return workflow, _I2V_OUTPUT_NODE
+        return workflow, _FASTH3_OUTPUT_NODE
 
     @staticmethod
     def _probe_media(path: Path) -> dict[str, Any]:
@@ -731,6 +792,7 @@ class ComfyUIVideo(BaseTool):
                 "gemini_omni_flash": "gemini-omni-flash-preview (ComfyUI Partner Node)",
                 "seedance_2.5": "Seedance 2.5 (ComfyUI Partner Node)",
                 "minimax_h3_api": "MiniMax-H3 (ComfyUI Partner Node)",
+                "minimax_h3_local": "fastvideo-fasth3-8step (MiniMax-H3, local)",
             }.get(str(inputs.get("model_family", "wan2.2")), "custom-comfyui-model")
         if str(inputs.get("model_family")) == "ltx_2.5_local":
             return inputs.get("workflow_model") or "LTX-2.5 (local ComfyUI workflow)"
@@ -765,6 +827,14 @@ class ComfyUIVideo(BaseTool):
                 "network_required": True,
                 "billing": "ComfyUI Partner Node credits",
                 "workflow_hash_sha256": workflow_hash(workflow),
+                "output_node": output_node,
+            }
+        if not custom_workflow and model_family == "minimax_h3_local":
+            return {
+                "source": "bundled",
+                "workflow": "fasth3-i2v-8step.json",
+                "workflow_hash_sha256": workflow_hash(workflow),
+                "model_stack": model_stack("fasth3-i2v-8step", inputs),
                 "output_node": output_node,
             }
         if not custom_workflow:
