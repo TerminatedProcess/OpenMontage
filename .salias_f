@@ -71,7 +71,6 @@ function run
     preset; or return 1
     ./.venv/bin/python -m backlot open $argv
 end
-alias logs='journalctl --user -u backlot -f'
 alias backlotdemo='./.venv/bin/python scripts/backlot_simulate_run.py'
 
 # ── Tools & checks ──

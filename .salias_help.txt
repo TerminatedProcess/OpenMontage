@@ -6,7 +6,6 @@ SERVICES
 
 BACKLOT
   run [id]          Apply preset, then open live storyboard (library if no id)
-  logs              Follow Backlot service log (service runs via dashboard)
   backlotdemo       Simulate a demo run for Backlot
 
 TOOLS & CHECKS
