@@ -67,9 +67,14 @@ sys.exit(0 if d["ok"] else 1)'
 end
 
 # ── Backlot (live storyboard) ──
+# Browser is launched in its own session (setsid -f) so closing this terminal
+# can't take it down. Backlot itself is the dashboard's backlot.service (:4750).
 function run
     preset; or return 1
-    ./.venv/bin/python -m backlot open $argv; and exit
+    set -l url http://127.0.0.1:4750/
+    test -n "$argv[1]"; and set url {$url}p/$argv[1]
+    setsid -f xdg-open $url >/dev/null 2>&1; or return 1
+    exit
 end
 alias backlotdemo='./.venv/bin/python scripts/backlot_simulate_run.py'
 
