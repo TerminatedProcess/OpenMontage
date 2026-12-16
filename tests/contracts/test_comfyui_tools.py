@@ -1678,3 +1678,34 @@ class TestComfyUITiming:
         assert timing["comfy_prompt_exec_s"] == 120.0
         assert timing["client_queue_and_poll_s"] == 30.0
         assert timing["wall_s"] >= timing["client_overhead_s"] >= 0
+
+
+class TestGpuGateLease:
+    """generate() takes a gpu-gate lease only when GPU_GATE_URL is set, and never for a resumed job."""
+
+    def _client(self, calls):
+        from tools._comfyui.client import ComfyUIClient
+
+        client = ComfyUIClient("http://comfy.test")
+        client._generate = lambda *a, **k: calls.append(k["resume_prompt_id"]) or ["out.png"]
+        client._wait_for_vram = lambda: calls.append("vram")
+        return client
+
+    def test_no_gate_keeps_old_path(self, monkeypatch):
+        monkeypatch.delenv("GPU_GATE_URL", raising=False)
+        calls = []
+        assert self._client(calls).generate({}, "1", Path("x.png")) == ["out.png"]
+        assert calls == ["vram", None]
+
+    def test_gate_down_fails_open(self, monkeypatch, capsys):
+        monkeypatch.setenv("GPU_GATE_URL", "http://127.0.0.1:1")
+        calls = []
+        assert self._client(calls).generate({}, "1", Path("x.png")) == ["out.png"]
+        assert calls == ["vram", None]  # no lease: the old VRAM wait still protects the job
+        assert "running without a lease" in capsys.readouterr().err
+
+    def test_resume_takes_no_lease(self, monkeypatch):
+        monkeypatch.setenv("GPU_GATE_URL", "http://127.0.0.1:1")
+        calls = []
+        self._client(calls).generate({}, "1", Path("x.png"), resume_prompt_id="p1")
+        assert calls == ["p1"]

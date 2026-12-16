@@ -509,8 +509,35 @@ class ComfyUIClient:
         (server-side, when history timestamps are present) and ``download_s``.
         """
         self.last_timing = None
+        # gpu-gate (opt-in via GPU_GATE_URL): hold a lease on the ComfyUI preset for submit → wait → download, so
+        # the GPU is switched to ComfyUI if another stack holds it and isn't switched away mid-job. A resumed job is
+        # already on the server, so it takes no lease.
+        if os.environ.get("GPU_GATE_URL") and not resume_prompt_id:
+            from tools._comfyui.gpu_gate import gpu_lease
+
+            accept = [a.strip() for a in os.environ.get("COMFYUI_PRESET_ACCEPT", "ComfyUI,ComfyUI-Only").split(",") if a.strip()]
+            with gpu_lease("openmontage", os.environ.get("COMFYUI_PRESET", "OpenMontage"), accept=accept,
+                           note=f"ComfyUI job -> {Path(dest).name}") as lease:
+                if lease is None:  # gate down or refusing: keep the old protection
+                    self._wait_for_vram()
+                return self._generate(workflow, output_node, dest, timeout=timeout, interval=interval,
+                                      resume_prompt_id=None, on_progress=on_progress)
         if not resume_prompt_id:
             self._wait_for_vram()
+        return self._generate(workflow, output_node, dest, timeout=timeout, interval=interval,
+                              resume_prompt_id=resume_prompt_id, on_progress=on_progress)
+
+    def _generate(
+        self,
+        workflow: dict,
+        output_node: str,
+        dest: Path,
+        *,
+        timeout: int,
+        interval: int,
+        resume_prompt_id: str | None,
+        on_progress: Callable[[dict], None] | None,
+    ) -> list[Path]:
         t0 = time.perf_counter()
         try:
             prompt_id = resume_prompt_id or self.submit(workflow)
@@ -582,6 +609,7 @@ class ComfyUIClient:
     #   COMFYUI_WAIT_VRAM_GB  free VRAM to wait for before submit (unset = off)
     #   COMFYUI_WAIT_VRAM_TIMEOUT  seconds to wait before submitting anyway (180)
     #   COMFYUI_FREE_AFTER_JOB=1  POST /free after each job
+    # Superseded by gpu-gate when GPU_GATE_URL is set (see generate()): the lease replaces the VRAM wait.
 
     def _vram_free_gb(self) -> float | None:
         try:
