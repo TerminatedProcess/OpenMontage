@@ -18,9 +18,10 @@ end
 alias installgpu='make install-gpu'
 alias installdev='make install-dev'
 
-# Sync fork from upstream, refresh Python + Remotion deps, then restart
-# Backlot (dashboard group "openmontage") if the OpenMontage preset is loaded,
-# so it isn't left running the old code.
+# Sync fork from upstream, refresh Python + Remotion deps. If the OpenMontage
+# preset is the dashboard's selected preset, re-apply it (starts anything that's
+# off, leaves running services alone) and restart Backlot, the one service that
+# runs this repo's code.
 function update
     set -l was_loaded 0
     __om_preset_loaded; and set was_loaded 1
@@ -29,7 +30,8 @@ function update
     pushd remotion-composer; and npm install; set -l rc $status; popd
     test $rc -eq 0; or return $rc
     if test $was_loaded -eq 1
-        svcgroup openmontage restart; and echo "OpenMontage preset loaded: Backlot restarted"
+        preset; or return 1
+        svcgroup openmontage restart
     end
 end
 
