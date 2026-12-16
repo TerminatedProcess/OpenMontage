@@ -18,6 +18,14 @@ end
 alias installgpu='make install-gpu'
 alias installdev='make install-dev'
 
+# Sync fork from upstream, then refresh Python + Remotion deps
+function update
+    gitupdate; or return 1
+    make install; or return 1
+    cd remotion-composer; and npm install; set -l rc $status; cd ..
+    return $rc
+end
+
 # ── Help ──
 function help
     clear

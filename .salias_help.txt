@@ -1,4 +1,5 @@
 PYTHON ENVIRONMENT (PYTHON_VERSION) - rmenv, mkenv, install, installgpu, installdev
+  update            Sync fork from upstream, refresh Python + Remotion deps
 
 BACKLOT
   run [id]          Open live storyboard (library view if no project id)
