@@ -1,8 +1,11 @@
 PYTHON ENVIRONMENT (PYTHON_VERSION) - rmenv, mkenv, install, installgpu, installdev
   update            Sync fork from upstream, refresh Python + Remotion deps
 
+SERVICES
+  preset            Apply "OpenMontage" dashboard preset (ComfyUI + Backlot)
+
 BACKLOT
-  run [id]          Open live storyboard (library view if no project id)
+  run [id]          Apply preset, then open live storyboard (library if no id)
   serve             Run Backlot server in foreground on :4750
   backlotdemo       Simulate a demo run for Backlot
 

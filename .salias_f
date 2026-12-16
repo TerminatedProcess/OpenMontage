@@ -32,8 +32,25 @@ function help
     sed "s/PYTHON_VERSION/$PYTHON_VERSION/" ./.salias_help.txt
 end
 
+# ── Services (Service Dashboard preset) ──
+# "OpenMontage" preset = ComfyUI-Only + backlot. Stops other GPU users (InvokeAI, llama.cpp).
+function preset
+    set -l out (curl -s -m 120 -X POST localhost:8090/api/presets/apply \
+        -H 'content-type: application/json' -d '{"label": "OpenMontage"}')
+    or begin; echo "preset: Service Dashboard (:8090) not reachable"; return 1; end
+    echo $out | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+if "ok" not in d: print("preset:", d); sys.exit(1)
+for k in ("applied","failed"):
+    v=d.get(k) or []
+    if v: print(f"{k}: "+", ".join(x if isinstance(x,str) else str(x.get("target",x)) for x in v))
+sys.exit(0 if d["ok"] else 1)'
+end
+
 # ── Backlot (live storyboard) ──
 function run
+    preset; or return 1
     ./.venv/bin/python -m backlot open $argv
 end
 alias serve='./.venv/bin/python -m backlot serve --port 4750'
