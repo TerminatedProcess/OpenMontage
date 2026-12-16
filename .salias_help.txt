@@ -5,7 +5,7 @@ SERVICES
   preset            Apply "OpenMontage" dashboard preset (ComfyUI + Backlot)
 
 BACKLOT
-  run [id]          Apply preset, then open live storyboard (library if no id)
+  run [id]          Apply preset, open storyboard, close terminal
   backlotdemo       Simulate a demo run for Backlot
 
 TOOLS & CHECKS

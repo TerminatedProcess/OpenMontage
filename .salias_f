@@ -69,7 +69,7 @@ end
 # ── Backlot (live storyboard) ──
 function run
     preset; or return 1
-    ./.venv/bin/python -m backlot open $argv
+    ./.venv/bin/python -m backlot open $argv; and exit
 end
 alias backlotdemo='./.venv/bin/python scripts/backlot_simulate_run.py'
 
