@@ -1,0 +1,19 @@
+PYTHON ENVIRONMENT (PYTHON_VERSION) - rmenv, mkenv, install, installgpu, installdev
+
+BACKLOT
+  run [id]          Open live storyboard (library view if no project id)
+  serve             Run Backlot server in foreground on :4750
+  backlotdemo       Simulate a demo run for Backlot
+
+TOOLS & CHECKS
+  preflight         List available tools/providers from the registry
+  tests             Run full pytest suite
+  contracts         Run contract tests only
+  lint              Compile-check core modules
+  clean             Remove __pycache__ and .pyc files
+
+DEMOS & HYPERFRAMES
+  demo              Render zero-key demo videos
+  demolist          List available demos
+  hfdoctor          Validate HyperFrames runtime
+  hfwarm            Refresh HyperFrames npx cache

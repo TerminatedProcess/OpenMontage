@@ -1,0 +1,45 @@
+# OpenMontage - Project aliases and functions
+# All commands defined here, sourced by .salias
+# Run 'help' to see all available commands
+
+# ── Environment ──
+set -gx ENV_NAME '.venv'
+set -gx PYTHON_VERSION '3.10'
+# .env is NOT sourced here: tools/base_tool.py loads it itself, and exported
+# shell vars would shadow later edits to .env.
+
+# ── Python Environment ──
+alias rmenv='rm -rf $ENV_NAME; exit'
+alias mkenv='mkuv $ENV_NAME $PYTHON_VERSION'
+function install
+    clear
+    make setup
+end
+alias installgpu='make install-gpu'
+alias installdev='make install-dev'
+
+# ── Help ──
+function help
+    clear
+    sed "s/PYTHON_VERSION/$PYTHON_VERSION/" ./.salias_help.txt
+end
+
+# ── Backlot (live storyboard) ──
+function run
+    ./.venv/bin/python -m backlot open $argv
+end
+alias serve='./.venv/bin/python -m backlot serve --port 4750'
+alias backlotdemo='./.venv/bin/python scripts/backlot_simulate_run.py'
+
+# ── Tools & checks ──
+alias preflight='make preflight'
+alias tests='make test'
+alias contracts='make test-contracts'
+alias lint='make lint'
+alias clean='make clean'
+
+# ── Demos & HyperFrames ──
+alias demo='make demo'
+alias demolist='make demo-list'
+alias hfdoctor='make hyperframes-doctor'
+alias hfwarm='make hyperframes-warm'
