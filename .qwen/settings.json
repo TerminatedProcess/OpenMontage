@@ -1,10 +1,12 @@
 {
-  "env": { "LOCAL_LLM_KEY": "local" },
+  "env": {
+    "LOCAL_LLM_KEY": "local"
+  },
   "modelProviders": {
     "openai": [
       {
         "id": "strata",
-        "name": "Local — Strata (64K ctx)",
+        "name": "Local \u2014 Strata (64K ctx)",
         "envKey": "LOCAL_LLM_KEY",
         "baseUrl": "http://127.0.0.1:8892/v1",
         "generationConfig": {
@@ -12,13 +14,21 @@
           "maxRetries": 5,
           "retryInitialDelayMs": 5000,
           "contextWindowSize": 65536,
-          "modalities": { "image": true },
-          "samplingParams": { "max_tokens": 16384 }
+          "modalities": {
+            "image": true
+          },
+          "samplingParams": {
+            "max_tokens": 16384
+          },
+          "customHeaders": {
+            "X-GPU-Start": "1",
+            "X-GPU-Client": "qwen-code"
+          }
         }
       },
       {
         "id": "llamacpp",
-        "name": "Local — llama.cpp (48K ctx)",
+        "name": "Local \u2014 llama.cpp (48K ctx)",
         "envKey": "LOCAL_LLM_KEY",
         "baseUrl": "http://127.0.0.1:8892/v1",
         "generationConfig": {
@@ -26,14 +36,28 @@
           "maxRetries": 5,
           "retryInitialDelayMs": 5000,
           "contextWindowSize": 49152,
-          "modalities": { "image": true },
-          "samplingParams": { "max_tokens": 8192 }
+          "modalities": {
+            "image": true
+          },
+          "samplingParams": {
+            "max_tokens": 8192
+          },
+          "customHeaders": {
+            "X-GPU-Start": "1",
+            "X-GPU-Client": "qwen-code"
+          }
         }
       }
     ]
   },
-  "security": { "auth": { "selectedType": "openai" } },
-  "model": { "name": "llamacpp" },
+  "security": {
+    "auth": {
+      "selectedType": "openai"
+    }
+  },
+  "model": {
+    "name": "strata"
+  },
   "context": {
     "fileName": "AGENTS.md"
   },
