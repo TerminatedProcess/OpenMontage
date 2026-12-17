@@ -82,7 +82,10 @@ def cmd_open(project_id: str | None) -> int:
 def cmd_serve(port: int) -> int:
     import uvicorn
 
-    uvicorn.run("backlot.server:app", host="127.0.0.1", port=port, log_level="warning")
+    # Open board tabs hold SSE streams that never end on their own; without a
+    # limit uvicorn waits on them forever and systemd SIGKILLs the unit (failed).
+    uvicorn.run("backlot.server:app", host="127.0.0.1", port=port, log_level="warning",
+                timeout_graceful_shutdown=2)
     return 0
 
 
