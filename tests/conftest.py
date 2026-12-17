@@ -129,3 +129,10 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if "live_api" in item.keywords:
             item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def _no_gpu_gate(monkeypatch):
+    """`.env` sets GPU_GATE_URL for real runs. Loopback is allowed, so without this a test that reaches
+    generate() or ensure_ready() would ask the live gpu-gate for the GPU and start or switch real engines."""
+    monkeypatch.delenv("GPU_GATE_URL", raising=False)

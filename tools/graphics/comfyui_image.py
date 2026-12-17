@@ -168,7 +168,7 @@ class ComfyUIImage(BaseTool):
                 ),
             )
 
-        if not self._client.is_available():
+        if not self._client.ensure_ready():
             return ToolResult(
                 success=False,
                 error=self._client.unavailable_reason(),

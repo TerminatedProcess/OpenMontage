@@ -167,12 +167,37 @@ class ComfyUIClient:
         )
 
     def is_available(self) -> bool:
-        """Return True if the ComfyUI server is reachable."""
+        """Return True if the ComfyUI server is reachable, or gpu-gate will start it on demand."""
         try:
             resp = requests.get(f"{self.server_url}/system_stats", timeout=5)
-            return resp.status_code == 200
+            if resp.status_code == 200:
+                return True
+            # gpu-gate owns ComfyUI's port: a stopped engine answers 503 engine_stopped and starts when work arrives.
+            if os.environ.get("GPU_GATE_URL") and resp.status_code == 503:
+                try:
+                    return (resp.json().get("error") or {}).get("type") == "engine_stopped"
+                except ValueError:
+                    return False
+            return False
         except Exception:
             return False
+
+    def ensure_ready(self) -> bool:
+        """Before real work (uploads, model checks): with gpu-gate, have it start ComfyUI, which waits for the GPU
+        to be free. Without the gate, or when it doesn't answer, this is is_available()."""
+        gate = os.environ.get("GPU_GATE_URL")
+        if gate:
+            try:
+                resp = requests.post(
+                    f"{gate.rstrip('/')}/engine/comfyui/ensure",
+                    json={"client": "openmontage", "note": "ComfyUI tool"},
+                    timeout=float(os.environ.get("GPU_GATE_ENSURE_TIMEOUT", "1800")),
+                )
+                if resp.status_code == 200:
+                    return True
+            except Exception:
+                pass
+        return self.is_available()
 
     # ------------------------------------------------------------------
     # Model discovery

@@ -1709,3 +1709,51 @@ class TestGpuGateLease:
         calls = []
         self._client(calls).generate({}, "1", Path("x.png"), resume_prompt_id="p1")
         assert calls == ["p1"]
+
+
+class TestGpuGateEngineProxy:
+    """gpu-gate v2 owns ComfyUI's port: a stopped engine answers 503 engine_stopped and starts when work arrives."""
+
+    class _Resp:
+        def __init__(self, status, body=None):
+            self.status_code = status
+            self._body = body
+
+        def json(self):
+            if self._body is None:
+                raise ValueError("no json")
+            return self._body
+
+    def _client(self):
+        from tools._comfyui.client import ComfyUIClient
+        return ComfyUIClient("http://127.0.0.1:8188")
+
+    def test_stopped_engine_counts_as_available_only_when_gated(self, monkeypatch):
+        stopped = self._Resp(503, {"error": {"type": "engine_stopped", "message": "ComfyUI is stopped"}})
+        monkeypatch.setattr("tools._comfyui.client.requests.get", lambda url, timeout: stopped)
+        assert self._client().is_available() is False
+        monkeypatch.setenv("GPU_GATE_URL", "http://127.0.0.1:8509")
+        assert self._client().is_available() is True
+        monkeypatch.setattr("tools._comfyui.client.requests.get", lambda url, timeout: self._Resp(503))
+        assert self._client().is_available() is False
+
+    def test_ensure_ready_asks_the_gate_to_start_comfyui(self, monkeypatch):
+        calls = []
+
+        def fake_post(url, json, timeout):
+            calls.append((url, json))
+            return self._Resp(200, {"engine": "comfyui", "started": True})
+
+        monkeypatch.setenv("GPU_GATE_URL", "http://127.0.0.1:8509/")
+        monkeypatch.setattr("tools._comfyui.client.requests.post", fake_post)
+        assert self._client().ensure_ready() is True
+        assert calls == [("http://127.0.0.1:8509/engine/comfyui/ensure", {"client": "openmontage", "note": "ComfyUI tool"})]
+
+    def test_ensure_ready_falls_back_when_the_gate_is_down(self, monkeypatch):
+        def down(*a, **k):
+            raise ConnectionError("refused")
+
+        monkeypatch.setenv("GPU_GATE_URL", "http://127.0.0.1:8509")
+        monkeypatch.setattr("tools._comfyui.client.requests.post", down)
+        monkeypatch.setattr("tools._comfyui.client.requests.get", lambda url, timeout: self._Resp(200, {}))
+        assert self._client().ensure_ready() is True
